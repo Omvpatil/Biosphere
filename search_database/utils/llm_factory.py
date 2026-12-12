@@ -10,7 +10,16 @@ logger = logging.getLogger(__name__)
 
 # Any chat model ID from https://build.nvidia.com (or your self-hosted NIM).
 # List options with: python manage.py list_nvidia_models
-DEFAULT_NVIDIA_MODEL = "google/gemma-3-12b-it"
+DEFAULT_NVIDIA_MODEL = "thinkingmachines/inkling-2-mini"
+# ChatNVIDIA falls back to 1024, which reasoning models can spend entirely on thinking
+# (measured: empty answers on a RAG prompt with reasoning_effort=high).
+DEFAULT_NVIDIA_MAX_TOKENS = 8192
+
+
+def _env(name: str, cast):
+    """Typed env var; None when unset/empty so the model's own default applies."""
+    value = os.getenv(name, "").strip()
+    return cast(value) if value else None
 
 
 def get_ollama_base_url():
@@ -50,8 +59,15 @@ def get_llm():
             streaming=True,
         )
     if ai_provider == "nvidia":
+        # Reasoning models stream their thinking in additional_kwargs["reasoning_content"],
+        # so chunk.content stays answer-only.
+        effort = _env("NVIDIA_REASONING_EFFORT", str)
         return ChatNVIDIA(
             model=os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL),
+            temperature=_env("NVIDIA_TEMPERATURE", float),
+            top_p=_env("NVIDIA_TOP_P", float),
+            max_completion_tokens=_env("NVIDIA_MAX_TOKENS", int) or DEFAULT_NVIDIA_MAX_TOKENS,
+            model_kwargs={"reasoning_effort": effort} if effort else {},
             **get_nvidia_connection(),
         )
     else:
