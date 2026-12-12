@@ -1,11 +1,16 @@
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_mistralai import ChatMistralAI
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from django.conf import settings
 import os
 import logging
 
 logger = logging.getLogger(__name__)
+
+# Any chat model ID from https://build.nvidia.com (or your self-hosted NIM).
+# List options with: python manage.py list_nvidia_models
+DEFAULT_NVIDIA_MODEL = "google/gemma-3-12b-it"
 
 
 def get_ollama_base_url():
@@ -14,6 +19,18 @@ def get_ollama_base_url():
     falling back to localhost if not set.
     """
     return os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+
+
+def get_nvidia_connection() -> dict:
+    """
+    API key + endpoint for NVIDIA NIM. With NVIDIA_BASE_URL unset this targets the
+    hosted API catalog (integrate.api.nvidia.com); set it to use a self-hosted NIM
+    (e.g. http://localhost:8000/v1).
+    """
+    return {
+        "api_key": settings.NVIDIA_API_KEY,
+        "base_url": os.getenv("NVIDIA_BASE_URL") or None,
+    }
 
 
 def get_llm():
@@ -31,6 +48,11 @@ def get_llm():
             model="mistral-small-latest",
             api_key=settings.MISTRAL_API_KEY,
             streaming=True,
+        )
+    if ai_provider == "nvidia":
+        return ChatNVIDIA(
+            model=os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL),
+            **get_nvidia_connection(),
         )
     else:
         ollama_url = get_ollama_base_url()
